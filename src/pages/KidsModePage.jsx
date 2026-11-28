@@ -34,13 +34,12 @@ export const KidsModePage = () => {
     const fetchData = async () => {
       setLoading(true);
       try {
-        const fetchedLessons = await getLessons('kids');
+        const [fetchedLessons, progress] = await Promise.all([
+          getLessons('kids'),
+          getUserProgress(user?.uid || 'guest'),
+        ]);
         setLessons(fetchedLessons);
-
-        if (user) {
-          const progress = await getUserProgress(user.uid);
-          setUserProgressMap(progress);
-        }
+        setUserProgressMap(progress || {});
       } catch (err) {
         console.error('Error loading kids map:', err);
       } finally {
@@ -49,17 +48,34 @@ export const KidsModePage = () => {
     };
 
     fetchData();
+
+    const handleProgressUpdate = () => {
+      getUserProgress(user?.uid || 'guest').then((progress) => {
+        setUserProgressMap(progress || {});
+      });
+    };
+    window.addEventListener('signory_user_updated', handleProgressUpdate);
+    return () => window.removeEventListener('signory_user_updated', handleProgressUpdate);
   }, [user]);
+
+  const isLessonCompleted = (lessonId) => {
+    const p = userProgressMap[lessonId];
+    return (
+      p?.status === 'completed' ||
+      p?.completed === true ||
+      Boolean(userProfile?.completedLessons?.includes(lessonId))
+    );
+  };
 
   // Determine if a lesson is unlocked for Kids mode
   const isLessonUnlocked = (lesson, index) => {
     if (index === 0) return true; // First lesson is always unlocked by default
+    if (isLessonCompleted(lesson.id)) return true;
     if (!lesson.isLockedByDefault) return true;
 
     const prevLesson = lessons[index - 1];
     if (!prevLesson) return true;
-    const prevProgress = userProgressMap[prevLesson.id];
-    return prevProgress?.status === 'completed';
+    return isLessonCompleted(prevLesson.id);
   };
 
   const handleNodeClick = (lesson, unlocked) => {
@@ -134,8 +150,8 @@ export const KidsModePage = () => {
               {lessons.map((lesson, index) => {
                 const unlocked = isLessonUnlocked(lesson, index);
                 const progress = userProgressMap[lesson.id];
-                const isCompleted = progress?.status === 'completed';
-                const stars = progress?.stars || 0;
+                const isCompleted = isLessonCompleted(lesson.id);
+                const stars = progress?.stars || (isCompleted ? 3 : 0);
 
                 // Zig-zag offset
                 const offsets = ['translate-x-0', '-translate-x-12 sm:-translate-x-20', 'translate-x-12 sm:translate-x-20'];

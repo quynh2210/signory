@@ -11,6 +11,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import SignMirrorView from '../components/mirror/SignMirrorView';
 import LearningMapBackdrop from '../components/common/LearningMapBackdrop';
+import ModeTransitionOverlay from '../components/common/ModeTransitionOverlay';
 
 const PLACEHOLDER_COVER = 'https://images.unsplash.com/photo-1513694203232-719a280e022f?w=600&auto=format&fit=crop&q=80';
 
@@ -30,6 +31,7 @@ export const StoryMapPage = () => {
   const [loading, setLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
   const [expandedChapter, setExpandedChapter] = useState(null);
+  const [showIntro, setShowIntro] = useState(() => !storyId);
 
   // Load progress for current user or guest
   const loadProgress = async () => {
@@ -161,6 +163,9 @@ export const StoryMapPage = () => {
   if (!selectedStory) {
     return (
       <div className="min-h-screen relative overflow-x-clip py-10 px-4">
+        {showIntro && (
+          <ModeTransitionOverlay mode="story" onComplete={() => setShowIntro(false)} />
+        )}
         <LearningMapBackdrop variant="story" />
         <div className="relative z-10 max-w-4xl mx-auto">
           <div className="text-center mb-10">
@@ -226,8 +231,11 @@ export const StoryMapPage = () => {
   // Chapter + Lesson view OR SIGN MIRROR view
   return (
     <div className="min-h-screen relative overflow-x-clip py-8 px-4">
+      {showIntro && (
+        <ModeTransitionOverlay mode="story" onComplete={() => setShowIntro(false)} />
+      )}
       <LearningMapBackdrop variant="story" />
-      <div className={`relative z-10 ${activeStoryTab === 'mirror' ? 'max-w-5xl' : 'max-w-3xl'} mx-auto transition-all duration-300`}>
+      <div className={`relative z-10 ${activeStoryTab === 'mirror' ? 'max-w-[1440px]' : 'max-w-3xl'} mx-auto transition-all duration-300`}>
         {/* Breadcrumb */}
         <div className="flex items-center gap-2 text-sm font-bold text-slate-500 dark:text-slate-400 mb-6 flex-wrap">
           <button onClick={() => { setSelectedStory(null); navigate('/stories'); }} className="hover:text-purple-600 dark:hover:text-purple-400 transition-colors flex items-center gap-1">

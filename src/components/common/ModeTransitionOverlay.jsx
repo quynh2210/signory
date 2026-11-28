@@ -36,6 +36,175 @@ export const ModeTransitionOverlay = ({ mode = 'parents', onComplete }) => {
 
   if (!visible) return null;
 
+  if (mode === 'story') {
+    const orbitElements = [
+      { x: -135, y: -85, delay: 0.25, color: '#facc15', type: 'star', size: 28 },
+      { x: 145, y: -78, delay: 0.4, color: '#c084fc', type: 'sparkle', size: 26 },
+      { x: -155, y: 42, delay: 0.55, color: '#34d399', type: 'leaf', size: 24 },
+      { x: 155, y: 48, delay: 0.7, color: '#fb7185', type: 'star', size: 24 },
+      { x: -75, y: -125, delay: 0.35, color: '#38bdf8', type: 'sparkle', size: 22 },
+      { x: 85, y: -120, delay: 0.5, color: '#fbbf24', type: 'star', size: 22 },
+    ];
+
+    return (
+      <AnimatePresence>
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: exiting ? 0 : 1 }}
+          transition={{ duration: 0.45 }}
+          className="fixed inset-0 z-[70] overflow-hidden flex flex-col items-center justify-center p-6 bg-gradient-to-br from-[#231942] via-[#3c2a6d] to-[#1b2b4b]"
+        >
+          {/* Magical glowing aura */}
+          <motion.div
+            animate={exiting ? { scale: 1.4, opacity: 0 } : { scale: [0.95, 1.1, 0.95], opacity: [0.45, 0.75, 0.45] }}
+            transition={{ duration: 2.8, repeat: exiting ? 0 : Infinity }}
+            className="pointer-events-none absolute w-[420px] h-[420px] rounded-full blur-3xl"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(250, 204, 21, 0.42) 0%, rgba(168, 85, 247, 0.32) 48%, transparent 75%)',
+            }}
+          />
+
+          {/* Central Opening Storybook + Orbiting Magical Elements */}
+          <motion.div
+            animate={exiting ? { scale: 1.15, opacity: 0, y: -16 } : { scale: 1, opacity: 1, y: 0 }}
+            transition={{ duration: 0.45 }}
+            className="relative flex flex-col items-center justify-center"
+          >
+            {/* Orbiting Stars, Sparkles & Story Leaves around the Book */}
+            {orbitElements.map((el, i) => (
+              <motion.div
+                key={i}
+                initial={{ scale: 0, x: 0, y: 20, opacity: 0 }}
+                animate={
+                  exiting
+                    ? { scale: 0, opacity: 0 }
+                    : {
+                        scale: [0.85, 1.2, 0.9],
+                        x: el.x,
+                        y: [el.y, el.y - 12, el.y],
+                        rotate: [0, 15, -15, 0],
+                        opacity: 1,
+                      }
+                }
+                transition={{
+                  x: { type: 'spring', stiffness: 120, damping: 14, delay: el.delay },
+                  opacity: { duration: 0.4, delay: el.delay },
+                  y: { duration: 2.6, repeat: Infinity, delay: el.delay },
+                  scale: { duration: 2.2, repeat: Infinity, delay: el.delay },
+                  rotate: { duration: 3, repeat: Infinity, delay: el.delay },
+                }}
+                className="pointer-events-none absolute"
+              >
+                {el.type === 'star' ? (
+                  <svg width={el.size} height={el.size} viewBox="0 0 24 24" fill={el.color}>
+                    <path d="M12 2L14.6 8.6L21.5 9.2L16.2 13.8L17.9 20.6L12 16.9L6.1 20.6L7.8 13.8L2.5 9.2L9.4 8.6L12 2Z" />
+                  </svg>
+                ) : el.type === 'leaf' ? (
+                  <svg width={el.size} height={el.size} viewBox="0 0 24 24" fill={el.color}>
+                    <path d="M12 2C16.5 6 19 11 16 17C14 20.5 9.5 21 6.5 18C3.5 15 4 9.5 8 5.5C9.5 4 10.8 2.8 12 2Z" />
+                  </svg>
+                ) : (
+                  <svg width={el.size} height={el.size} viewBox="0 0 24 24" fill={el.color}>
+                    <path d="M12 1L14.5 9.5L23 12L14.5 14.5L12 23L9.5 14.5L1 12L9.5 9.5L12 1Z" />
+                  </svg>
+                )}
+              </motion.div>
+            ))}
+
+            {/* Rising glowing light particles from open book spine */}
+            {[0, 1, 2, 3].map((p) => (
+              <motion.div
+                key={`spark-${p}`}
+                initial={{ opacity: 0, y: 10, scale: 0.4 }}
+                animate={{
+                  opacity: [0, 0.95, 0],
+                  y: [-10, -95 - p * 18],
+                  x: [(p - 1.5) * 14, (p - 1.5) * 28],
+                  scale: [0.4, 1.15, 0.3],
+                }}
+                transition={{
+                  duration: 2.1,
+                  repeat: Infinity,
+                  delay: 0.45 + p * 0.25,
+                }}
+                className="pointer-events-none absolute w-2.5 h-2.5 rounded-full bg-amber-300 shadow-[0_0_10px_rgba(253,224,71,0.9)]"
+              />
+            ))}
+
+            {/* 3D Animated Opening Book */}
+            <motion.div
+              initial={{ scale: 0.65, y: 24, opacity: 0 }}
+              animate={{ scale: 1, y: 0, opacity: 1 }}
+              transition={{ type: 'spring', stiffness: 200, damping: 16 }}
+              className="relative w-64 h-44 flex items-center justify-center"
+              style={{ perspective: '1000px' }}
+            >
+              {/* Book Back Cover */}
+              <div className="relative w-56 h-36 rounded-2xl bg-gradient-to-b from-amber-600 to-amber-800 border-2 border-amber-400/70 shadow-2xl flex overflow-hidden">
+                {/* Left Page */}
+                <motion.div
+                  initial={{ rotateY: 95 }}
+                  animate={{ rotateY: 0 }}
+                  transition={{ duration: 0.9, delay: 0.2, ease: 'easeOut' }}
+                  style={{ transformOrigin: 'right center' }}
+                  className="w-1/2 h-full bg-gradient-to-r from-[#fef9ec] to-[#f3e6c8] border-r border-amber-300/80 p-3 flex flex-col justify-center gap-2"
+                >
+                  <div className="h-2 w-4/5 rounded-full bg-amber-300/70" />
+                  <div className="h-2 w-3/5 rounded-full bg-purple-300/60" />
+                  <div className="h-2 w-4/5 rounded-full bg-amber-200/80" />
+                  <div className="h-7 w-10 rounded-lg bg-purple-200/80 mt-1" />
+                </motion.div>
+
+                {/* Right Page */}
+                <motion.div
+                  initial={{ rotateY: -95 }}
+                  animate={{ rotateY: 0 }}
+                  transition={{ duration: 0.9, delay: 0.2, ease: 'easeOut' }}
+                  style={{ transformOrigin: 'left center' }}
+                  className="w-1/2 h-full bg-gradient-to-l from-[#fef9ec] to-[#f3e6c8] p-3 flex flex-col justify-center gap-2"
+                >
+                  <div className="h-8 w-8 rounded-full bg-amber-300/75 mx-auto" />
+                  <div className="h-2 w-4/5 rounded-full bg-amber-300/70" />
+                  <div className="h-2 w-2/3 rounded-full bg-emerald-300/65" />
+                </motion.div>
+
+                {/* Center Spine Shadow */}
+                <div className="pointer-events-none absolute inset-y-0 left-1/2 -translate-x-1/2 w-2 bg-gradient-to-r from-black/15 via-black/5 to-black/15" />
+              </div>
+
+              {/* Flipping Turning Page Effect */}
+              <motion.div
+                initial={{ rotateY: 0, opacity: 0 }}
+                animate={{ rotateY: [-5, -165], opacity: [0, 1, 1, 0] }}
+                transition={{ duration: 1.25, delay: 0.95, ease: 'easeInOut' }}
+                style={{ transformOrigin: 'left center' }}
+                className="pointer-events-none absolute right-6 w-[108px] h-[138px] rounded-r-xl bg-[#fffdf5] border border-amber-200/80 shadow-md"
+              />
+            </motion.div>
+
+            {/* Minimal, Short Label */}
+            <motion.h2
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.75, duration: 0.5 }}
+              className="mt-6 text-2xl sm:text-3xl font-black text-amber-100 tracking-wide drop-shadow"
+            >
+              Thế Giới Câu Chuyện ✨
+            </motion.h2>
+          </motion.div>
+
+          <button
+            onClick={handleSkip}
+            className="fixed bottom-6 right-6 z-20 px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 text-amber-100 text-xs font-black border border-amber-300/40 backdrop-blur-sm transition-transform hover:scale-105"
+          >
+            Mở truyện ngay →
+          </button>
+        </motion.div>
+      </AnimatePresence>
+    );
+  }
+
   if (mode === 'kids') {
     return (
       <AnimatePresence>

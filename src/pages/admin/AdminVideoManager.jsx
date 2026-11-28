@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Plus, Upload, Trash2, Link, QrCode, Video, Copy,
-  CheckCheck, ExternalLink, Eye, AlertCircle, Loader, Search, Film
+  CheckCheck, Eye, AlertCircle, Loader, Search, Film, Cpu, CheckCircle2
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { uploadMediaToCloudinary, deleteMediaFromCloudinary } from '../../services/cloudinaryService';
@@ -9,13 +9,21 @@ import {
   collection, addDoc, getDocs, deleteDoc, doc, orderBy, query, updateDoc
 } from 'firebase/firestore';
 import { db } from '../../services/firebase';
+import { sanitizeForFirestore } from '../../services/dbService';
+import {
+  extractLandmarksFromVideo,
+  batchExtractLandmarksForVideos,
+  flattenLandmarksData,
+} from '../../services/mediapipe/landmarkExtractor';
 import { useSound } from '../../context/SoundContext';
 
 const COLLECTION = 'signory_videos';
 
-const VideoCard = ({ video, onDelete, onCopy, copiedId }) => {
+const VideoCard = ({ video, onDelete, onCopy, copiedId, onExtractAI, extractingId }) => {
   const [showQR, setShowQR] = useState(false);
   const watchUrl = `${window.location.origin}/watch/${video.id}`;
+  const hasAI = Boolean(video.landmarks_data?.frames?.length);
+  const isExtracting = extractingId === video.id;
 
   return (
     <div className="bg-white rounded-3xl border-2 border-slate-100 shadow-sm overflow-hidden hover:border-blue-200 transition-all">
@@ -26,11 +34,17 @@ const VideoCard = ({ video, onDelete, onCopy, copiedId }) => {
           className="w-full h-full object-contain"
           preload="metadata"
         />
-        <div className="absolute inset-0 flex items-center justify-center">
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
           <div className="w-14 h-14 rounded-full bg-black/50 flex items-center justify-center backdrop-blur-sm">
             <Film className="w-7 h-7 text-white" />
           </div>
         </div>
+        {hasAI && (
+          <span className="absolute top-2 left-2 bg-emerald-600/90 text-white text-[10px] font-black px-2 py-0.5 rounded-lg flex items-center gap-1">
+            <CheckCircle2 className="w-3 h-3" />
+            AI ({video.landmarks_data.frameCount}f)
+          </span>
+        )}
         {/* Duration badge */}
         {video.duration && (
           <span className="absolute bottom-2 right-2 bg-black/70 text-white text-xs font-bold px-2 py-0.5 rounded-lg">
@@ -81,13 +95,26 @@ const VideoCard = ({ video, onDelete, onCopy, copiedId }) => {
         {/* Actions */}
         <div className="flex gap-2 pt-1">
           <button
+            onClick={() => onExtractAI(video)}
+            disabled={isExtracting}
+            className={`py-2 px-2.5 rounded-xl text-xs font-black flex items-center justify-center gap-1 border-2 transition-all ${
+              hasAI
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                : 'border-purple-200 bg-purple-50 text-purple-700 hover:bg-purple-100'
+            }`}
+            title="Trích xuất dữ liệu khung xương AI"
+          >
+            {isExtracting ? <Loader className="w-3.5 h-3.5 animate-spin" /> : <Cpu className="w-3.5 h-3.5" />}
+            <span>{hasAI ? 'Quét lại' : 'Quét AI'}</span>
+          </button>
+          <button
             onClick={() => setShowQR(v => !v)}
             className={`flex-1 py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 border-2 transition-all ${
               showQR ? 'border-blue-400 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600 hover:border-blue-200'
             }`}
           >
             <QrCode className="w-3.5 h-3.5" />
-            {showQR ? 'Ẩn QR' : 'Xem QR'}
+            {showQR ? 'Ẩn QR' : 'QR'}
           </button>
           <a
             href={watchUrl}
@@ -96,7 +123,7 @@ const VideoCard = ({ video, onDelete, onCopy, copiedId }) => {
             className="flex-1 py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 border-2 border-slate-200 text-slate-600 hover:border-emerald-300 transition-all"
           >
             <Eye className="w-3.5 h-3.5" />
-            Xem thử
+            Xem
           </a>
           <button
             onClick={() => onDelete(video)}
@@ -116,6 +143,9 @@ export const AdminVideoManager = () => {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [extractStage, setExtractStage] = useState('');
+  const [extractingId, setExtractingId] = useState(null);
+  const [batchProgress, setBatchProgress] = useState(null);
   const [uploadTitle, setUploadTitle] = useState('');
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
@@ -134,7 +164,6 @@ export const AdminVideoManager = () => {
       const snap = await getDocs(q);
       setVideos(snap.docs.map(d => ({ id: d.id, ...d.data() })));
     } catch (e) {
-      // Firestore offline fallback
       console.warn('Could not load videos from Firestore:', e.message);
       const local = JSON.parse(localStorage.getItem('signory_videos') || '[]');
       setVideos(local);
@@ -144,6 +173,18 @@ export const AdminVideoManager = () => {
   };
 
   useEffect(() => { loadVideos(); }, []);
+
+  const persistVideoLandmarks = async (videoId, landmarksData) => {
+    const clean = sanitizeForFirestore({ landmarks_data: flattenLandmarksData(landmarksData) });
+    try {
+      await updateDoc(doc(db, COLLECTION, videoId), clean);
+    } catch {
+      const local = JSON.parse(localStorage.getItem('signory_videos') || '[]');
+      const updated = local.map((v) => (v.id === videoId ? { ...v, ...clean } : v));
+      localStorage.setItem('signory_videos', JSON.stringify(updated));
+    }
+    setVideos((prev) => prev.map((v) => (v.id === videoId ? { ...v, ...clean } : v)));
+  };
 
   const handleFileSelect = (file) => {
     if (!file) return;
@@ -165,15 +206,23 @@ export const AdminVideoManager = () => {
     playClick();
     setUploading(true);
     setUploadProgress(0);
+    setExtractStage('Đang upload & trích xuất khung xương AI...');
     setError(null);
 
     try {
-      const result = await uploadMediaToCloudinary(pendingFile, (pct) => {
-        setUploadProgress(pct);
-      });
+      const [result, landmarksData] = await Promise.all([
+        uploadMediaToCloudinary(pendingFile, (pct) => {
+          setUploadProgress(pct);
+        }),
+        extractLandmarksFromVideo(pendingFile, {
+          onProgress: ({ stage }) => setExtractStage(stage),
+        }).catch((err) => {
+          console.warn('Auto AI extraction skipped:', err?.message || err);
+          return null;
+        }),
+      ]);
 
-      // Save to Firestore
-      const videoData = {
+      const videoData = sanitizeForFirestore({
         title: uploadTitle || pendingFile.name.replace(/\.[^.]+$/, ''),
         url: result.url,
         publicId: result.publicId,
@@ -184,23 +233,26 @@ export const AdminVideoManager = () => {
         width: result.width,
         height: result.height,
         originalFilename: pendingFile.name,
+        ...(landmarksData ? { landmarks_data: landmarksData } : {}),
         createdAt: new Date().toISOString(),
-      };
+      });
 
-      let docId;
       try {
-        const docRef = await addDoc(collection(db, COLLECTION), videoData);
-        docId = docRef.id;
+        await addDoc(collection(db, COLLECTION), videoData);
       } catch (fsErr) {
         console.warn('Firestore save failed, using localStorage:', fsErr.message);
-        docId = `vid_${Date.now()}`;
+        const docId = `vid_${Date.now()}`;
         const local = JSON.parse(localStorage.getItem('signory_videos') || '[]');
         local.unshift({ id: docId, ...videoData });
         localStorage.setItem('signory_videos', JSON.stringify(local));
       }
 
       playCorrect();
-      setSuccess('Video đã được upload thành công!');
+      setSuccess(
+        landmarksData
+          ? `Upload thành công và đã trích xuất ${landmarksData.frameCount} khung xương AI!`
+          : 'Video đã được upload thành công!'
+      );
       setPendingFile(null);
       setUploadTitle('');
       setShowUpload(false);
@@ -212,6 +264,60 @@ export const AdminVideoManager = () => {
     } finally {
       setUploading(false);
       setUploadProgress(0);
+      setExtractStage('');
+    }
+  };
+
+  const handleExtractSingleVideo = async (video) => {
+    if (!video?.url || extractingId) return;
+    playClick();
+    setExtractingId(video.id);
+    setError(null);
+    try {
+      const landmarksData = await extractLandmarksFromVideo(video.url);
+      await persistVideoLandmarks(video.id, landmarksData);
+      playCorrect();
+      setSuccess(`Đã trích xuất dữ liệu AI (${landmarksData.frameCount} frames) cho "${video.title || 'Video'}"!`);
+      setTimeout(() => setSuccess(null), 4000);
+    } catch (e) {
+      playIncorrect();
+      setError(`Không thể trích xuất AI cho "${video.title || 'Video'}": ${e.message}`);
+    } finally {
+      setExtractingId(null);
+    }
+  };
+
+  const handleBatchExtract = async () => {
+    const mapped = videos.map((v) => ({
+      ...v,
+      name: v.title || v.originalFilename || v.id,
+      videoUrl: v.url,
+    }));
+    const pending = mapped.filter((v) => v.videoUrl && !v.landmarks_data?.frames?.length);
+    if (pending.length === 0) {
+      setSuccess('Tất cả video trong thư viện đều đã có dữ liệu AI!');
+      setTimeout(() => setSuccess(null), 3000);
+      return;
+    }
+
+    playClick();
+    setBatchProgress({ currentIndex: 0, total: pending.length, currentName: '...', percent: 0, stage: 'Đang khởi tạo...' });
+    try {
+      const summary = await batchExtractLandmarksForVideos(mapped, {
+        forceRescan: false,
+        onProgress: (st) => setBatchProgress(st),
+        onItemExtracted: async (item, landmarksData) => {
+          await persistVideoLandmarks(item.id, landmarksData);
+        },
+      });
+      playCorrect();
+      setSuccess(`Đã quét AI xong ${summary.succeeded}/${summary.total} video.`);
+      setTimeout(() => setSuccess(null), 4000);
+    } catch (e) {
+      playIncorrect();
+      setError('Lỗi quét AI hàng loạt: ' + e.message);
+    } finally {
+      setBatchProgress(null);
     }
   };
 
@@ -250,19 +356,43 @@ export const AdminVideoManager = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl md:text-3xl font-black text-slate-800">Quản Lý Video QR</h1>
+          <h1 className="text-2xl md:text-3xl font-black text-slate-800">Quản Lý Video QR & AI</h1>
           <p className="text-sm font-semibold text-slate-500">
-            Upload video, tạo link riêng và QR code để chia sẻ từng video độc lập
+            Upload video, tự động trích xuất khung xương MediaPipe và tạo link QR chia sẻ
           </p>
         </div>
-        <button
-          onClick={() => { playClick(); setShowUpload(v => !v); }}
-          className="px-4 py-2.5 rounded-2xl font-black text-white btn-3d btn-blue-3d flex items-center gap-2 text-sm self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4 stroke-[3]" />
-          <span>Upload Video Mới</span>
-        </button>
+        <div className="flex flex-wrap gap-2 self-start sm:self-auto">
+          <button
+            onClick={handleBatchExtract}
+            disabled={Boolean(batchProgress) || videos.length === 0}
+            className="px-4 py-2.5 rounded-2xl font-black text-white bg-emerald-600 hover:bg-emerald-700 flex items-center gap-2 text-sm disabled:opacity-50"
+          >
+            {batchProgress ? <Loader className="w-4 h-4 animate-spin" /> : <Cpu className="w-4 h-4" />}
+            <span>Quét AI Video Cũ</span>
+          </button>
+          <button
+            onClick={() => { playClick(); setShowUpload(v => !v); }}
+            className="px-4 py-2.5 rounded-2xl font-black text-white btn-3d btn-blue-3d flex items-center gap-2 text-sm"
+          >
+            <Plus className="w-4 h-4 stroke-[3]" />
+            <span>Upload Video Mới</span>
+          </button>
+        </div>
       </div>
+
+      {/* Batch Progress */}
+      {batchProgress && (
+        <div className="p-4 bg-emerald-50 border-2 border-emerald-200 rounded-2xl space-y-1.5">
+          <div className="flex justify-between text-xs font-black text-emerald-800">
+            <span>Đang quét ({batchProgress.currentIndex}/{batchProgress.total}): {batchProgress.currentName}</span>
+            <span>{batchProgress.percent}%</span>
+          </div>
+          <p className="text-xs font-semibold text-emerald-700">{batchProgress.stage}</p>
+          <div className="h-2 bg-emerald-200 rounded-full overflow-hidden">
+            <div className="h-full bg-emerald-600 rounded-full" style={{ width: `${batchProgress.percent}%` }} />
+          </div>
+        </div>
+      )}
 
       {/* Notifications */}
       {success && (
@@ -280,10 +410,9 @@ export const AdminVideoManager = () => {
       {showUpload && (
         <div className="bg-blue-50 rounded-3xl p-6 border-2 border-blue-200 space-y-4">
           <h3 className="text-base font-black text-blue-800 flex items-center gap-2">
-            <Upload className="w-5 h-5" /> Upload Video Mới
+            <Upload className="w-5 h-5" /> Upload Video Mới (Tự động trích xuất AI)
           </h3>
 
-          {/* Drag & Drop Zone */}
           <div
             onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
             onDragLeave={() => setDragOver(false)}
@@ -325,7 +454,6 @@ export const AdminVideoManager = () => {
             )}
           </div>
 
-          {/* Title input */}
           <div>
             <label className="block text-xs font-black uppercase text-blue-700 mb-1">Tiêu đề video</label>
             <input
@@ -337,11 +465,10 @@ export const AdminVideoManager = () => {
             />
           </div>
 
-          {/* Progress */}
           {uploading && (
             <div className="space-y-1.5">
               <div className="flex justify-between text-xs font-bold text-blue-700">
-                <span>Đang upload...</span>
+                <span>{extractStage || 'Đang upload...'}</span>
                 <span>{uploadProgress}%</span>
               </div>
               <div className="h-3 bg-blue-200 rounded-full overflow-hidden">
@@ -353,7 +480,6 @@ export const AdminVideoManager = () => {
             </div>
           )}
 
-          {/* Upload Button */}
           <div className="flex gap-3">
             <button
               onClick={() => { setShowUpload(false); setPendingFile(null); setUploadTitle(''); }}
@@ -368,8 +494,8 @@ export const AdminVideoManager = () => {
               className="flex-1 py-3 rounded-2xl font-black text-white btn-3d btn-blue-3d text-sm flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {uploading
-                ? <><Loader className="w-4 h-4 animate-spin" /> Đang upload...</>
-                : <><Upload className="w-4 h-4" /> Upload Video</>
+                ? <><Loader className="w-4 h-4 animate-spin" /> Đang xử lý...</>
+                : <><Upload className="w-4 h-4" /> Upload & Quét AI</>
               }
             </button>
           </div>
@@ -423,6 +549,8 @@ export const AdminVideoManager = () => {
               onDelete={handleDelete}
               onCopy={handleCopy}
               copiedId={copiedId}
+              onExtractAI={handleExtractSingleVideo}
+              extractingId={extractingId}
             />
           ))}
         </div>

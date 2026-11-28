@@ -1,9 +1,11 @@
 import React, { useRef, useState } from 'react';
-import { Play, Pause, RotateCcw, FastForward, Volume2, Info, BookOpen } from 'lucide-react';
+import { Play, Pause, RotateCcw, FastForward, Volume2, Info, BookOpen, Camera, X } from 'lucide-react';
+import SignMirrorView from '../mirror/SignMirrorView';
 
 export const ContentBlockRenderer = ({ block }) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [showMirrorPractice, setShowMirrorPractice] = useState(false);
   const videoRef = useRef(null);
 
   if (!block) return null;
@@ -139,6 +141,51 @@ export const ContentBlockRenderer = ({ block }) => {
             <p className="text-xs text-amber-700 bg-amber-50 p-2.5 rounded-xl border border-amber-200">
               📌 {block.content.disclaimer}
             </p>
+          )}
+
+          {block.content?.mediaUrl && (
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setShowMirrorPractice(true)}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:opacity-95 text-white font-black text-xs inline-flex items-center justify-center gap-2 shadow-sm transition-all"
+              >
+                <Camera className="w-4 h-4" />
+                <span>Thực hành với Sign Mirror AI</span>
+              </button>
+            </div>
+          )}
+
+          {showMirrorPractice && (
+            <div className="fixed inset-0 z-[90] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+              <div className="bg-slate-50 dark:bg-slate-900 rounded-3xl max-w-5xl w-full max-h-[92vh] overflow-y-auto p-4 sm:p-6 border border-slate-200 dark:border-slate-700 shadow-2xl space-y-4">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-black text-slate-800 dark:text-white text-base sm:text-lg flex items-center gap-2">
+                    <Camera className="w-5 h-5 text-emerald-500" />
+                    <span>Sign Mirror AI: {block.content?.title || 'Luyện tập ký hiệu'}</span>
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => setShowMirrorPractice(false)}
+                    className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-slate-800 dark:hover:text-white"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+                <SignMirrorView
+                  singleSign={{
+                    signId: block.id,
+                    signName: block.content?.title || 'Ký hiệu bài học',
+                    sentenceText: block.content?.title || 'Thực hành ký hiệu theo video mẫu',
+                    videoUrl: block.content?.mediaUrl,
+                    description: block.content?.description || '',
+                    landmarks_data: block.content?.landmarks_data || null,
+                  }}
+                  onBackToLessons={() => setShowMirrorPractice(false)}
+                  onLessonComplete={() => setShowMirrorPractice(false)}
+                />
+              </div>
+            </div>
           )}
         </div>
       );

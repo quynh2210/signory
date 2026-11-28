@@ -23,7 +23,8 @@ import {
   Layers,
   X,
   Lock,
-  Unlock
+  Unlock,
+  Cpu
 } from 'lucide-react';
 import { 
   getLessonDetails, 
@@ -32,6 +33,7 @@ import {
   saveQuestionAdmin 
 } from '../../services/dbService';
 import { uploadMediaToCloudinary } from '../../services/cloudinaryService';
+import { extractLandmarksFromVideo } from '../../services/mediapipe/landmarkExtractor';
 import { useSound } from '../../context/SoundContext';
 import ContentBlockRenderer from '../../components/lesson/ContentBlockRenderer';
 import QuestionRenderer from '../../components/quiz/QuestionRenderer';
@@ -61,6 +63,7 @@ export const AdminLessonBuilder = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [uploadingBlockId, setUploadingBlockId] = useState(null);
+  const [extractingBlockId, setExtractingBlockId] = useState(null);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadingThumbnail, setUploadingThumbnail] = useState(false);
   const [uploadingQuestionMediaId, setUploadingQuestionMediaId] = useState(null);
@@ -255,9 +258,21 @@ export const AdminLessonBuilder = () => {
     setUploadingBlockId(blockId);
     setUploadProgress(0);
     try {
-      const result = await uploadMediaToCloudinary(file, (progress) => {
-        setUploadProgress(progress);
-      });
+      const extractPromise =
+        type === 'video'
+          ? extractLandmarksFromVideo(file).catch((err) => {
+              console.warn('Lesson video auto-extract skipped:', err?.message || err);
+              return null;
+            })
+          : Promise.resolve(null);
+
+      const [result, landmarksData] = await Promise.all([
+        uploadMediaToCloudinary(file, (progress) => {
+          setUploadProgress(progress);
+        }),
+        extractPromise,
+      ]);
+
       playCorrect();
       setBlocks(prev => prev.map(b => {
         if (b.id === blockId) {
@@ -266,7 +281,8 @@ export const AdminLessonBuilder = () => {
             content: {
               ...b.content,
               mediaUrl: result.url,
-              publicId: result.publicId
+              publicId: result.publicId,
+              ...(landmarksData ? { landmarks_data: landmarksData } : {}),
             }
           };
         }
@@ -278,6 +294,26 @@ export const AdminLessonBuilder = () => {
     } finally {
       setUploadingBlockId(null);
       setUploadProgress(0);
+    }
+  };
+
+  const handleExtractBlockLandmarks = async (block) => {
+    if (!block?.content?.mediaUrl || extractingBlockId) return;
+    playClick();
+    setExtractingBlockId(block.id);
+    try {
+      const landmarksData = await extractLandmarksFromVideo(block.content.mediaUrl);
+      playCorrect();
+      setBlocks(prev => prev.map(b => (
+        b.id === block.id
+          ? { ...b, content: { ...b.content, landmarks_data: landmarksData } }
+          : b
+      )));
+    } catch (err) {
+      playIncorrect();
+      alert(`Không thể trích xuất dữ liệu AI: ${err.message}`);
+    } finally {
+      setExtractingBlockId(null);
     }
   };
 
@@ -828,7 +864,7 @@ export const AdminLessonBuilder = () => {
 
                       {block.type === 'video' && (
                         <div className="space-y-3">
-                          <div className="flex gap-2">
+                          <div className="flex flex-wrap gap-2">
                             <input
                               type="text"
                               placeholder="URL Video (mp4)..."
@@ -837,11 +873,11 @@ export const AdminLessonBuilder = () => {
                                 const val = e.target.value;
                                 setBlocks(prev => prev.map(b => b.id === block.id ? { ...b, content: { ...b.content, mediaUrl: val } } : b));
                               }}
-                              className="flex-1 px-3.5 py-2 rounded-xl border border-slate-200 font-mono text-xs outline-none focus:border-purple-500"
+                              className="flex-1 min-w-[200px] px-3.5 py-2 rounded-xl border border-slate-200 font-mono text-xs outline-none focus:border-purple-500"
                             />
                             <label className="px-3 py-2 bg-purple-100 hover:bg-purple-200 text-purple-700 font-bold text-xs rounded-xl cursor-pointer flex items-center gap-1">
                               <UploadCloud className="w-4 h-4" />
-                              <span>{uploadingBlockId === block.id ? `${uploadProgress}%` : 'Upload Cloudinary'}</span>
+                              <span>{uploadingBlockId === block.id ? `${uploadProgress}%` : 'Upload & Quét AI'}</span>
                               <input
                                 type="file"
                                 accept="video/*"
@@ -851,6 +887,23 @@ export const AdminLessonBuilder = () => {
                                 }}
                               />
                             </label>
+                            <button
+                              type="button"
+                              onClick={() => handleExtractBlockLandmarks(block)}
+                              disabled={!block.content?.mediaUrl || extractingBlockId === block.id}
+                              className={`px-3 py-2 font-bold text-xs rounded-xl flex items-center gap-1 disabled:opacity-50 ${
+                                block.content?.landmarks_data?.frames?.length
+                                  ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'
+                                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                              }`}
+                            >
+                              {extractingBlockId === block.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Cpu className="w-3.5 h-3.5" />}
+                              <span>
+                                {block.content?.landmarks_data?.frames?.length
+                                  ? `AI (${block.content.landmarks_data.frameCount}f)`
+                                  : 'Trích xuất AI'}
+                              </span>
+                            </button>
                           </div>
 
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

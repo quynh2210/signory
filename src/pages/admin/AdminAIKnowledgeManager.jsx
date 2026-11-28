@@ -16,6 +16,7 @@ import {
   getAllAIKnowledgeAdmin,
   saveAIKnowledgeAdmin,
   deleteAIKnowledgeAdmin,
+  syncCoreSignKnowledgeToFirestore,
 } from '../../services/aiService';
 import { getLessons } from '../../services/dbService';
 import { uploadMediaToCloudinary } from '../../services/cloudinaryService';
@@ -52,16 +53,46 @@ export const AdminAIKnowledgeManager = () => {
 
   useEffect(() => {
     let active = true;
-    Promise.all([getAllAIKnowledgeAdmin(), getLessons('admin')]).then(([kList, lList]) => {
+    (async () => {
+      try {
+        // Safely add missing core sign descriptions once without touching existing/edited items
+        await syncCoreSignKnowledgeToFirestore();
+      } catch {
+        // Ignore if unauthenticated or offline
+      }
+      const [kList, lList] = await Promise.all([
+        getAllAIKnowledgeAdmin(),
+        getLessons('admin'),
+      ]);
       if (!active) return;
       setItems(kList);
       setLessons(lList);
       setLoading(false);
-    });
+    })();
     return () => {
       active = false;
     };
   }, []);
+
+  const handleSyncCoreSigns = async () => {
+    playClick();
+    setSaving(true);
+    try {
+      const { addedCount } = await syncCoreSignKnowledgeToFirestore();
+      await loadData();
+      playCorrect();
+      alert(
+        addedCount > 0
+          ? `Đã bổ sung ${addedCount} ký hiệu mới vào kho AI (giữ nguyên toàn bộ mục đã chỉnh sửa).`
+          : 'Tất cả 11 ký hiệu chuẩn đã có trong kho AI (giữ nguyên các mục bạn đã chỉnh sửa).'
+      );
+    } catch (err) {
+      playIncorrect();
+      alert('Lỗi đồng bộ kho AI: ' + err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleNew = () => {
     playClick();
@@ -163,13 +194,24 @@ export const AdminAIKnowledgeManager = () => {
           </p>
         </div>
 
-        <button
-          onClick={handleNew}
-          className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm flex items-center gap-2 shadow-sm transition-all"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Thêm Kiến Thức Mới</span>
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={handleSyncCoreSigns}
+            disabled={saving}
+            className="px-3.5 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-black text-xs flex items-center gap-1.5 transition-all disabled:opacity-60"
+            title="Chỉ thêm các ký hiệu chưa có, không ghi đè mục đã chỉnh sửa"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            <span>Bổ sung 11 ký hiệu mẫu</span>
+          </button>
+          <button
+            onClick={handleNew}
+            className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm flex items-center gap-2 shadow-sm transition-all"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Thêm Kiến Thức Mới</span>
+          </button>
+        </div>
       </div>
 
       {/* Form */}

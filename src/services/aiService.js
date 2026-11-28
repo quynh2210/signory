@@ -35,6 +35,109 @@ const AI_KNOWLEDGE_COL = 'aiKnowledge';
 const BLOCKS_COL = 'lessonBlocks';
 const VIDEOS_COL = 'signory_videos';
 
+/**
+ * 11 verified core sign descriptions for AI Knowledge Base (additive only — never overwrites admin edits).
+ */
+export const CORE_VERIFIED_SIGN_KNOWLEDGE = [
+  {
+    id: 'know-sign-me',
+    title: 'Mẹ',
+    category: 'sign',
+    keywords: ['mẹ', 'má', 'ký hiệu mẹ', 'gia đình'],
+    content: 'Áp lòng bàn tay vào một bên má (có thể kết hợp chạm nhẹ một hoặc hai lần).',
+    verified: true,
+  },
+  {
+    id: 'know-sign-cha',
+    title: 'Cha',
+    category: 'sign',
+    keywords: ['cha', 'ba', 'bố', 'ký hiệu cha', 'gia đình'],
+    content: 'Đặt đầu ngón tay cái chạm vào vùng trán hoặc thái dương, các ngón tay còn lại xòe mở tự nhiên.',
+    verified: true,
+  },
+  {
+    id: 'know-sign-chi',
+    title: 'Chị',
+    category: 'sign',
+    keywords: ['chị', 'chị gái', 'ký hiệu chị', 'gia đình'],
+    content: 'Đặt đầu ngón tay trỏ chạm nhẹ vào một bên má rồi đưa tay lướt nhẹ xuống dưới.',
+    verified: true,
+  },
+  {
+    id: 'know-sign-hien',
+    title: 'Hiền',
+    category: 'sign',
+    keywords: ['hiền', 'hiền lành', 'hiền hòa', 'ký hiệu hiền'],
+    content: 'Đặt lòng bàn tay mở phẳng lên giữa ngực rồi vuốt nhẹ xuống dưới kết hợp nét mặt hiền hòa.',
+    verified: true,
+  },
+  {
+    id: 'know-sign-buon',
+    title: 'Buồn',
+    category: 'sign',
+    keywords: ['buồn', 'trầm buồn', 'cảm xúc', 'ký hiệu buồn'],
+    content: 'Đặt các đầu ngón tay chạm nhẹ lên giữa ngực rồi kéo trượt thẳng xuống dưới, nét mặt trầm buồn.',
+    verified: true,
+  },
+  {
+    id: 'know-sign-khoc',
+    title: 'Khóc',
+    category: 'sign',
+    keywords: ['khóc', 'nước mắt', 'cảm xúc', 'ký hiệu khóc'],
+    content: 'Dùng hai ngón tay trỏ đặt dưới hai khóe mắt rồi kéo rích rắc hoặc thẳng xuống dọc theo hai bên má.',
+    verified: true,
+  },
+  {
+    id: 'know-sign-vui-ve',
+    title: 'Vui vẻ',
+    category: 'sign',
+    keywords: ['vui', 'vui vẻ', 'tươi cười', 'hạnh phúc', 'ký hiệu vui vẻ'],
+    content: 'Đặt hai bàn tay mở ngửa ở trước ngực, đồng thời đưa luân phiên hoặc cùng lúc hai tay hất nhẹ lên trên, nét mặt tươi cười.',
+    verified: true,
+  },
+  {
+    id: 'know-sign-choi',
+    title: 'Chơi',
+    category: 'sign',
+    keywords: ['chơi', 'vui chơi', 'chữ Y', 'ký hiệu chơi'],
+    content: 'Hai bàn tay nắm lại, chỉ duỗi thẳng ngón cái và ngón út (ký hiệu chữ Y), đặt trước ngực và lắc nhẹ cổ tay qua lại.',
+    verified: true,
+  },
+  {
+    id: 'know-sign-ngoi-nha',
+    title: 'Ngôi nhà',
+    category: 'sign',
+    keywords: ['ngôi nhà', 'nhà', 'mái nhà', 'ký hiệu ngôi nhà'],
+    content: 'Hai bàn tay mở phẳng, đưa lên ngang đầu sao cho các đầu ngón tay của hai bàn tay chạm chụm vào nhau tạo thành hình chóp mái nhà.',
+    verified: true,
+  },
+  {
+    id: 'know-sign-xin-loi',
+    title: 'Xin lỗi',
+    category: 'sign',
+    keywords: ['xin lỗi', 'lỗi', 'hối lỗi', 'ký hiệu xin lỗi'],
+    content: 'Đặt lòng bàn tay mở áp lên giữa ngực và xoay tròn nhẹ theo chiều kim đồng hồ, nét mặt hối lỗi.',
+    verified: true,
+  },
+  {
+    id: 'know-sign-nghe',
+    title: 'Nghe',
+    category: 'sign',
+    keywords: ['nghe', 'lắng nghe', 'tai', 'ký hiệu nghe'],
+    content: 'Khum nhẹ bàn tay đặt áp sát ra phía sau vành tai, hơi nghiêng đầu về phía trước.',
+    verified: true,
+  },
+];
+
+function isCoreItemAlreadyPresent(existingList, coreItem) {
+  const targetNorm = normalizeVietnamese(coreItem.title);
+  return existingList.some((item) => {
+    if (item.id === coreItem.id) return true;
+    const tNorm = normalizeVietnamese(item.title || '').replace(/^ky hieu[:\s]+/, '').trim();
+    return tNorm === targetNorm;
+  });
+}
+
 // Short-lived in-memory reference index to avoid re-fetching Firestore on every single chat turn
 let knowledgeCache = {
   fetchedAt: 0,
@@ -103,6 +206,13 @@ async function getReferenceSnapshot(forceRefresh = false) {
   const knowledge = [];
   if (knowledgeRes) {
     knowledgeRes.forEach((d) => knowledge.push({ id: d.id, ...d.data() }));
+  }
+
+  // Merge any missing core sign descriptions in-memory without overriding existing Firestore entries
+  for (const coreItem of CORE_VERIFIED_SIGN_KNOWLEDGE) {
+    if (!isCoreItemAlreadyPresent(knowledge, coreItem)) {
+      knowledge.push(coreItem);
+    }
   }
 
   const blocks = [];
@@ -1159,4 +1269,34 @@ export async function deleteAIKnowledgeAdmin(knowledgeId) {
   await deleteDoc(doc(db, AI_KNOWLEDGE_COL, knowledgeId));
   invalidateAIKnowledgeCache();
   return { success: true };
+}
+
+/**
+ * Safely insert missing entries from CORE_VERIFIED_SIGN_KNOWLEDGE into Firestore `aiKnowledge`.
+ * Never modifies or overwrites any existing entries that the Admin already created/edited.
+ */
+export async function syncCoreSignKnowledgeToFirestore() {
+  const existing = await getAllAIKnowledgeAdmin();
+  let addedCount = 0;
+
+  for (const coreItem of CORE_VERIFIED_SIGN_KNOWLEDGE) {
+    if (isCoreItemAlreadyPresent(existing, coreItem)) {
+      continue;
+    }
+    const nowIso = new Date().toISOString();
+    const payload = sanitizeForFirestore({
+      ...coreItem,
+      knowledgeId: coreItem.id,
+      relatedLessonIds: [],
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+    await setDoc(doc(db, AI_KNOWLEDGE_COL, coreItem.id), payload);
+    addedCount += 1;
+  }
+
+  if (addedCount > 0) {
+    invalidateAIKnowledgeCache();
+  }
+  return { addedCount };
 }

@@ -394,21 +394,16 @@ export const SignoryChatbot = () => {
               setIsOpen(true);
             }}
             aria-label="Mở trợ lý PLUNIS AI"
-            className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-50 group flex items-center gap-2.5 bg-gradient-to-r from-amber-50 to-yellow-50 dark:from-slate-800 dark:to-slate-800 border-2 border-amber-400 dark:border-amber-500 rounded-full p-1.5 pr-4 shadow-2xl hover:shadow-amber-400/30 transition-all"
+            title="PLUNIS AI"
+            className="fixed bottom-4 md:bottom-6 right-4 md:right-6 z-50 group w-14 h-14 rounded-full bg-gradient-to-br from-amber-50 to-yellow-100 dark:from-slate-800 dark:to-slate-800 border-2 border-amber-400 dark:border-amber-500 p-1 shadow-2xl hover:shadow-amber-400/35 flex items-center justify-center transition-all"
           >
-            <div className="relative w-12 h-12 rounded-full bg-amber-100 dark:bg-slate-700 border-2 border-amber-300 dark:border-amber-500 overflow-hidden flex items-center justify-center shrink-0">
+            <div className="relative w-full h-full rounded-full bg-amber-100 dark:bg-slate-700 overflow-hidden flex items-center justify-center">
               <img
                 src={SIGNORY_MASCOT_AVATAR}
                 alt="PLUNIS AI Mascot"
                 className="w-11 h-11 object-contain"
               />
-              <span className="absolute bottom-0.5 right-0.5 w-3 h-3 rounded-full bg-amber-400 border-2 border-white dark:border-slate-800 animate-pulse" />
-            </div>
-            <div className="text-left">
-              <p className="text-sm font-black text-amber-950 dark:text-amber-300 leading-tight flex items-center gap-1 whitespace-nowrap">
-                <span>PLUNIS AI</span>
-                <Sparkles className="w-3.5 h-3.5 text-amber-500 fill-amber-400" />
-              </p>
+              <span className="absolute bottom-0.5 right-0.5 w-3 h-3 rounded-full bg-emerald-400 border-2 border-white dark:border-slate-800 animate-pulse" />
             </div>
           </motion.button>
         )}

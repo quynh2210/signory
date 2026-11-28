@@ -10,6 +10,7 @@ import {
   serverTimestamp,
 } from './firebase';
 import { sanitizeForFirestore } from './dbService';
+import { flattenLandmarksData } from './mediapipe/landmarkExtractor';
 
 const STORY_SENTENCES_COL = 'storySentences';
 const SIGN_VIDEOS_COL = 'signVideos';
@@ -122,7 +123,13 @@ export async function getStorySentences(storyId) {
 
 export async function saveStorySentenceAdmin(sentence) {
   const sentenceId = sentence.id || sentence.sentenceId || `sentence-${Date.now()}`;
-  const signVideos = Array.isArray(sentence.signVideos) ? sentence.signVideos : [];
+  const signVideos = Array.isArray(sentence.signVideos)
+    ? sentence.signVideos.map((sv) =>
+        sv?.landmarks_data
+          ? { ...sv, landmarks_data: flattenLandmarksData(sv.landmarks_data) }
+          : sv
+      )
+    : [];
   const signIds = signVideos.map((v) => v.signId).filter(Boolean);
 
   const payload = sanitizeForFirestore({
@@ -158,6 +165,31 @@ export async function saveStorySentenceAdmin(sentence) {
   return { success: true, id: sentenceId };
 }
 
+/**
+ * Update `landmarks_data` for a specific sign video inside a storySentence (and its signVideos doc).
+ */
+export async function updateSignLandmarksAdmin(sentence, signId, landmarksData) {
+  if (!sentence?.id || !signId || !landmarksData) {
+    throw new Error('Thiếu thông tin câu hoặc dữ liệu khung xương.');
+  }
+  const updatedSignVideos = (sentence.signVideos || []).map((sv) =>
+    sv.signId === signId
+      ? {
+          ...sv,
+          landmarks_data: landmarksData,
+          aiExtractedAt: landmarksData.extractedAt || new Date().toISOString(),
+        }
+      : sv
+  );
+
+  await saveStorySentenceAdmin({
+    ...sentence,
+    signVideos: updatedSignVideos,
+  });
+
+  return { success: true, signVideos: updatedSignVideos };
+}
+
 export async function deleteStorySentenceAdmin(sentenceId) {
   await deleteDoc(doc(db, STORY_SENTENCES_COL, sentenceId));
   return { success: true };
@@ -171,19 +203,12 @@ export async function seedTamCamMirrorSentences() {
 }
 
 /**
- * Extensible motion/pose detection adapter hook for future AI sign recognition models.
- * Currently intentionally operates in visual self-comparison mode (no automated pass/fail grading).
+ * Motion/pose detection adapter metadata for Sign Mirror AI Coach & Kinematics Feedback.
  */
 export function createMotionAnalysisAdapter() {
   return {
-    mode: 'visual-comparison',
+    mode: 'mediapipe-kinematics-dtw',
     isModelLoaded: false,
-    async analyzeFrame(_videoElement, _targetSignId) {
-      return {
-        status: 'unverified-model',
-        confidence: null,
-        message: 'Chế độ tự quan sát và đối chiếu trực tiếp qua gương.',
-      };
-    },
+    message: 'Nhận diện khung xương Hands, Pose, Face trực tiếp trên trình duyệt bằng MediaPipe.',
   };
 }
