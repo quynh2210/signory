@@ -141,7 +141,7 @@ function isCoreItemAlreadyPresent(existingList, coreItem) {
 // Short-lived in-memory reference index to avoid re-fetching Firestore on every single chat turn
 let knowledgeCache = {
   fetchedAt: 0,
-  ttlMs: 60 * 1000,
+  ttlMs: 3 * 60 * 1000,
   knowledge: [],
   lessons: [],
   blocks: [],
@@ -217,17 +217,31 @@ async function getReferenceSnapshot(forceRefresh = false) {
 
   const blocks = [];
   if (blocksRes) {
-    blocksRes.forEach((d) => blocks.push({ id: d.id, ...d.data() }));
+    blocksRes.forEach((d) => {
+      const data = d.data();
+      // Strip heavy landmarks_data so AI reference snapshot stays fast and lightweight
+      const { landmarks_data: _omit, ...restContent } = data.content || {};
+      blocks.push({ id: d.id, lessonId: data.lessonId, type: data.type, content: restContent });
+    });
   }
 
   const videos = [];
   if (videosRes) {
-    videosRes.forEach((d) => videos.push({ id: d.id, ...d.data() }));
+    videosRes.forEach((d) => {
+      const data = d.data();
+      videos.push({
+        id: d.id,
+        title: data.title,
+        description: data.description,
+        originalFilename: data.originalFilename,
+        url: data.url,
+      });
+    });
   }
 
   knowledgeCache = {
     fetchedAt: now,
-    ttlMs: 60 * 1000,
+    ttlMs: 3 * 60 * 1000,
     knowledge,
     lessons: lessonsRes || [],
     stories: storiesRes || [],
@@ -858,7 +872,7 @@ function checkClientRateLimit() {
   rateLimitTracker.timestamps.push(now);
 }
 
-const WORKING_MODEL_CACHE_KEY = 'plunis_ai_working_model_v1';
+const WORKING_MODEL_CACHE_KEY = 'plunis_ai_working_model_v2';
 const unavailableModelsSession = new Set();
 
 function readCachedWorkingModel() {
@@ -1036,23 +1050,28 @@ async function runModelTurn({
   userMessage,
   uid,
   enableTools = true,
+  timeoutMs = AI_LIMITS.requestTimeoutMs,
 }) {
+  const isGemini25 = String(modelName || '').includes('2.5');
   const modelOptions = {
     model: modelName,
     systemInstruction,
-    generationConfig: AI_GENERATION_CONFIG,
+    generationConfig: {
+      ...AI_GENERATION_CONFIG,
+      ...(isGemini25 ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+    },
     ...(enableTools ? { tools: SIGNORY_TOOLS } : {}),
   };
   const model = getGenerativeModel(ai, modelOptions);
 
   const chat = model.startChat({ history });
   const actionCollector = [];
-  const reqOpts = { timeout: AI_LIMITS.requestTimeoutMs };
+  const reqOpts = { timeout: timeoutMs };
 
   let result = await chat.sendMessage(userMessage, reqOpts);
   let iterations = 0;
 
-  while (enableTools && iterations < 3) {
+  while (enableTools && iterations < 2) {
     const calls = result?.response?.functionCalls?.();
     if (!calls || calls.length === 0) break;
 
@@ -1151,8 +1170,8 @@ export async function sendMessageToSignoryAI({
   const candidates = getOrderedModelCandidates(preferredTier);
   const enableTools = shouldAttachTools(trimmed);
 
-  // Pre-verify App Check token so exact App Check / reCAPTCHA errors surface immediately
-  // instead of being masked as a generic 401/403 from the Gemini endpoint.
+  // Pre-verify App Check token and warm up reference snapshot in parallel for minimal latency
+  const warmupPromise = enableTools ? getReferenceSnapshot().catch(() => null) : Promise.resolve(null);
   if (appCheck) {
     try {
       await getAppCheckToken(appCheck, false);
@@ -1161,11 +1180,14 @@ export async function sendMessageToSignoryAI({
       throw new Error(formatAIErrorMessage(acErr));
     }
   }
+  await warmupPromise;
 
   let aiResponse;
   let lastError = null;
 
-  for (const modelName of candidates) {
+  for (let i = 0; i < candidates.length; i++) {
+    const modelName = candidates[i];
+    const hasMoreFallbacks = i < candidates.length - 1;
     try {
       aiResponse = await runModelTurn({
         modelName,
@@ -1174,6 +1196,7 @@ export async function sendMessageToSignoryAI({
         userMessage: trimmed,
         uid: effectiveUid,
         enableTools,
+        timeoutMs: hasMoreFallbacks ? 14000 : AI_LIMITS.requestTimeoutMs,
       });
       writeCachedWorkingModel(modelName);
       lastError = null;

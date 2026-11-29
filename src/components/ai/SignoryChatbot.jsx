@@ -201,6 +201,7 @@ export const SignoryChatbot = () => {
   const [inputText, setInputText] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [errorBanner, setErrorBanner] = useState(null);
+  const [lastFailedText, setLastFailedText] = useState('');
   const [previewVideo, setPreviewVideo] = useState(null);
 
   const messagesEndRef = useRef(null);
@@ -308,6 +309,7 @@ export const SignoryChatbot = () => {
 
     playClick();
     setErrorBanner(null);
+    setLastFailedText('');
     if (overrideText === null) setInputText('');
 
     // Optimistic user bubble
@@ -339,6 +341,7 @@ export const SignoryChatbot = () => {
       setConversations(updatedConvs);
     } catch (err) {
       setMessages(prevMessages);
+      setLastFailedText(textToSend);
       if (overrideText === null) setInputText(textToSend);
       setErrorBanner(err.message || 'Không thể kết nối PLUNIS AI lúc này.');
     } finally {
@@ -660,9 +663,19 @@ export const SignoryChatbot = () => {
 
                   {/* Error Notice */}
                   {errorBanner && (
-                    <div className="p-3 rounded-2xl bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs font-bold flex items-start gap-2">
-                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                      <span>{errorBanner}</span>
+                    <div className="p-3 rounded-2xl bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs font-bold flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span>{errorBanner}</span>
+                      </div>
+                      {lastFailedText && (
+                        <button
+                          onClick={() => handleSend(lastFailedText)}
+                          className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-black text-[11px] shrink-0"
+                        >
+                          Thử lại
+                        </button>
+                      )}
                     </div>
                   )}
 

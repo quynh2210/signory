@@ -5,23 +5,23 @@
  */
 
 export const AI_MODELS = {
-  primary: import.meta.env.VITE_SIGNORY_AI_PRIMARY_MODEL || 'gemini-3.5-flash-lite',
-  secondary: import.meta.env.VITE_SIGNORY_AI_SECONDARY_MODEL || 'gemini-3.8-flash',
-  // Verified GA Gemini models used automatically if a configured preview/newer model returns 404/unsupported
-  verifiedFallbacks: ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'],
+  primary: import.meta.env.VITE_SIGNORY_AI_PRIMARY_MODEL || 'gemini-2.5-flash-lite',
+  secondary: import.meta.env.VITE_SIGNORY_AI_SECONDARY_MODEL || 'gemini-2.5-flash',
+  // Verified GA Gemini models ordered fastest-first
+  verifiedFallbacks: ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash-lite', 'gemini-2.0-flash'],
 };
 
 export const AI_GENERATION_CONFIG = {
   temperature: 0.65,
   topP: 0.9,
-  maxOutputTokens: 700,
+  maxOutputTokens: 550,
 };
 
-// Cost & quota protection settings
+// Cost, latency & quota protection settings
 export const AI_LIMITS = {
   maxHistoryMessagesToModel: 8, // Keep prompt compact for low latency & token efficiency
   maxSummaryLength: 550,
-  requestTimeoutMs: 16000,
+  requestTimeoutMs: 22000,
   minRequestIntervalMs: 1000, // Prevent duplicate clicks / rapid spamming
   maxRequestsPerWindow: 30,
   rateLimitWindowMs: 10 * 60 * 1000, // 10 minutes

@@ -96,6 +96,7 @@ export async function askGeminiSignCoach({
 
     for (const modelName of candidates) {
       try {
+        const isGemini25 = String(modelName || '').includes('2.5');
         const model = getGenerativeModel(ai, {
           model: modelName,
           systemInstruction: COACH_SYSTEM_INSTRUCTION,
@@ -103,6 +104,7 @@ export async function askGeminiSignCoach({
             temperature: 0.6,
             topP: 0.9,
             maxOutputTokens: 220,
+            ...(isGemini25 ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
           },
         });
         const res = await model.generateContent(prompt, { timeout: 10000 });
