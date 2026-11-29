@@ -5,10 +5,16 @@
  */
 
 export const AI_MODELS = {
-  primary: import.meta.env.VITE_SIGNORY_AI_PRIMARY_MODEL || 'gemini-2.5-flash-lite',
-  secondary: import.meta.env.VITE_SIGNORY_AI_SECONDARY_MODEL || 'gemini-2.5-flash',
-  // Verified GA Gemini models ordered fastest-first
-  verifiedFallbacks: ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash-lite', 'gemini-2.0-flash'],
+  primary: import.meta.env.VITE_SIGNORY_AI_PRIMARY_MODEL || 'gemini-3.5-flash-lite',
+  secondary: import.meta.env.VITE_SIGNORY_AI_SECONDARY_MODEL || 'gemini-3.8-flash',
+  // Verified active Gemini models in Firebase AI Logic ordered fastest-first
+  verifiedFallbacks: [
+    'gemini-3.5-flash-lite',
+    'gemini-3.8-flash',
+    'gemini-3.7-flash',
+    'gemini-3.1-flash-lite',
+    'gemini-4-hydrogen',
+  ],
 };
 
 export const AI_GENERATION_CONFIG = {

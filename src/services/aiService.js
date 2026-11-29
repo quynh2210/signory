@@ -872,7 +872,7 @@ function checkClientRateLimit() {
   rateLimitTracker.timestamps.push(now);
 }
 
-const WORKING_MODEL_CACHE_KEY = 'plunis_ai_working_model_v2';
+const WORKING_MODEL_CACHE_KEY = 'plunis_ai_working_model_v3';
 const unavailableModelsSession = new Set();
 
 function readCachedWorkingModel() {
@@ -1032,15 +1032,29 @@ function formatAIErrorMessage(err) {
     return 'PLUNIS AI phản hồi hơi lâu so với dự kiến (quá thời gian chờ). Bạn thử gửi lại giúp mình nhé!';
   }
   if (status === 404 || lower.includes('not found') || lower.includes('is not supported')) {
-    return 'Model AI hiện không khả dụng trên cấu hình dự án. Vui lòng kiểm tra cấu hình Gemini model trong Firebase AI Logic.';
+    return `Model AI hiện không khả dụng trên cấu hình dự án${shortDiag ? ` (${shortDiag})` : ''}. Vui lòng kiểm tra cấu hình Gemini model trong Firebase AI Logic.`;
   }
   if (status === 429 || lower.includes('quota') || lower.includes('resource_exhausted')) {
-    return 'Hạn mức AI tạm thời đã đầy. Bạn vui lòng đợi ít phút rồi thử lại nhé!';
+    return `Hạn mức AI tạm thời đã đầy${shortDiag ? ` (${shortDiag})` : ''}. Bạn vui lòng đợi ít phút rồi thử lại nhé!`;
   }
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return 'Kết nối mạng đang ngoại tuyến. Vui lòng kiểm tra Internet để trò chuyện cùng PLUNIS AI.';
   }
   return `Xin lỗi, PLUNIS AI đang gặp trục trặc kết nối${shortDiag ? ` (${shortDiag})` : ''}. Bạn thử gửi lại sau giây lát nhé!`;
+}
+
+function getFastThinkingConfig(modelName = '') {
+  const lower = String(modelName).toLowerCase();
+  if (lower.includes('flash-lite')) {
+    return { thinkingLevel: 'MINIMAL' };
+  }
+  if (lower.includes('3.') || lower.includes('gemini-4')) {
+    return { thinkingLevel: 'LOW' };
+  }
+  if (lower.includes('2.5')) {
+    return { thinkingBudget: 0 };
+  }
+  return null;
 }
 
 async function runModelTurn({
@@ -1052,13 +1066,13 @@ async function runModelTurn({
   enableTools = true,
   timeoutMs = AI_LIMITS.requestTimeoutMs,
 }) {
-  const isGemini25 = String(modelName || '').includes('2.5');
+  const thinkingConfig = getFastThinkingConfig(modelName);
   const modelOptions = {
     model: modelName,
     systemInstruction,
     generationConfig: {
       ...AI_GENERATION_CONFIG,
-      ...(isGemini25 ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+      ...(thinkingConfig ? { thinkingConfig } : {}),
     },
     ...(enableTools ? { tools: SIGNORY_TOOLS } : {}),
   };
@@ -1184,6 +1198,7 @@ export async function sendMessageToSignoryAI({
 
   let aiResponse;
   let lastError = null;
+  const candidateErrors = [];
 
   for (let i = 0; i < candidates.length; i++) {
     const modelName = candidates[i];
@@ -1196,7 +1211,7 @@ export async function sendMessageToSignoryAI({
         userMessage: trimmed,
         uid: effectiveUid,
         enableTools,
-        timeoutMs: hasMoreFallbacks ? 14000 : AI_LIMITS.requestTimeoutMs,
+        timeoutMs: hasMoreFallbacks ? 18000 : AI_LIMITS.requestTimeoutMs,
       });
       writeCachedWorkingModel(modelName);
       lastError = null;
@@ -1205,6 +1220,7 @@ export async function sendMessageToSignoryAI({
       lastError = err;
       const status = getErrorStatus(err);
       const lower = String(err?.message || '').toLowerCase();
+      candidateErrors.push({ modelName, status, lower, err });
       console.warn(`PLUNIS AI model "${modelName}" failed (status=${status}):`, err);
 
       if (status === 404 || lower.includes('not found') || lower.includes('is not supported')) {
@@ -1219,7 +1235,15 @@ export async function sendMessageToSignoryAI({
   }
 
   if (!aiResponse) {
-    throw new Error(formatAIErrorMessage(lastError));
+    // Prefer surfacing quota (429) or timeout over a fallback's 404 so the user sees the true cause
+    const quotaErr = candidateErrors.find(
+      (e) => e.status === 429 || e.lower.includes('quota') || e.lower.includes('resource_exhausted')
+    );
+    const timeoutErr = candidateErrors.find(
+      (e) => e.err?.name === 'AbortError' || e.lower.includes('timeout') || e.lower.includes('timed out')
+    );
+    const prioritizedErr = quotaErr?.err || timeoutErr?.err || candidateErrors[0]?.err || lastError;
+    throw new Error(formatAIErrorMessage(prioritizedErr));
   }
 
   const aiMsgObj = {
