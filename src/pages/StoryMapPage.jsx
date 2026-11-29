@@ -1,6 +1,21 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import { BookOpen, ChevronRight, Lock, Unlock, Star, Sparkles, ArrowLeft, Loader2, Layers, CheckCircle2, Camera } from 'lucide-react';
+import { motion } from 'framer-motion';
+import {
+  BookOpen,
+  ChevronRight,
+  Lock,
+  Check,
+  Play,
+  Clock,
+  Star,
+  Sparkles,
+  ArrowLeft,
+  Loader2,
+  Layers,
+  CheckCircle2,
+  Camera,
+} from 'lucide-react';
 import {
   getStories,
   getChapters,
@@ -9,6 +24,7 @@ import {
   seedTamCamStory
 } from '../services/dbService';
 import { useAuth } from '../context/AuthContext';
+import { useSound } from '../context/SoundContext';
 import SignMirrorView from '../components/mirror/SignMirrorView';
 import LearningMapBackdrop from '../components/common/LearningMapBackdrop';
 import ModeTransitionOverlay from '../components/common/ModeTransitionOverlay';
@@ -20,11 +36,13 @@ export const StoryMapPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user, userProfile } = useAuth();
+  const { playClick } = useSound();
 
   const activeStoryTab = searchParams.get('tab') === 'mirror' ? 'mirror' : 'lessons';
 
   const [stories, setStories] = useState([]);
   const [selectedStory, setSelectedStory] = useState(null);
+  const [selectedLesson, setSelectedLesson] = useState(null);
   const [chapters, setChapters] = useState([]);
   const [lessonsByChapter, setLessonsByChapter] = useState({});
   const [userProgressMap, setUserProgressMap] = useState({});
@@ -33,24 +51,42 @@ export const StoryMapPage = () => {
   const [expandedChapter, setExpandedChapter] = useState(null);
   const [showIntro, setShowIntro] = useState(() => !storyId);
 
-  // Load progress for current user or guest
-  const loadProgress = async () => {
-    const p = await getUserProgress(user?.uid || 'guest');
-    setUserProgressMap(p || {});
-  };
+  const loadChapters = useCallback(async (sid) => {
+    const chs = await getChapters(sid);
+    setChapters(chs);
+    const map = {};
+    await Promise.all(chs.map(async ch => {
+      const lessons = await getLessonsByChapter(ch.id);
+      map[ch.id] = lessons;
+    }));
+    setLessonsByChapter(map);
+    if (chs.length > 0) setExpandedChapter(chs[0].id);
+  }, []);
 
   useEffect(() => {
-    loadProgress();
-    const handleUpdate = () => loadProgress();
+    let active = true;
+    getUserProgress(user?.uid || 'guest').then((p) => {
+      if (active) setUserProgressMap(p || {});
+    });
+    const handleUpdate = () => {
+      getUserProgress(user?.uid || 'guest').then((p) => {
+        setUserProgressMap(p || {});
+      });
+    };
     window.addEventListener('signory_user_updated', handleUpdate);
-    return () => window.removeEventListener('signory_user_updated', handleUpdate);
+    return () => {
+      active = false;
+      window.removeEventListener('signory_user_updated', handleUpdate);
+    };
   }, [user]);
 
   // Load stories on mount
   useEffect(() => {
+    let active = true;
     const load = async () => {
       setLoading(true);
       const data = await getStories();
+      if (!active) return;
       setStories(data);
       if (storyId) {
         const found = data.find(s => s.id === storyId);
@@ -59,23 +95,13 @@ export const StoryMapPage = () => {
           await loadChapters(found.id);
         }
       }
-      setLoading(false);
+      if (active) setLoading(false);
     };
     load();
-  }, [storyId]);
-
-  const loadChapters = async (sid) => {
-    const chs = await getChapters(sid);
-    setChapters(chs);
-    // Load lessons for each chapter
-    const map = {};
-    await Promise.all(chs.map(async ch => {
-      const lessons = await getLessonsByChapter(ch.id);
-      map[ch.id] = lessons;
-    }));
-    setLessonsByChapter(map);
-    if (chs.length > 0) setExpandedChapter(chs[0].id);
-  };
+    return () => {
+      active = false;
+    };
+  }, [storyId, loadChapters]);
 
   const handleSelectStory = async (story) => {
     setSelectedStory(story);
@@ -383,79 +409,196 @@ export const StoryMapPage = () => {
                     )}
                   </button>
 
-                  {/* Lessons in Chapter */}
+                  {/* Lessons in Chapter: Duolingo-style zig-zag circular node path */}
                   {isExpanded && chUnlocked && (
-                    <div className="border-t border-slate-100 dark:border-gray-700 p-4 space-y-3">
+                    <div className="border-t border-slate-100 dark:border-gray-700 px-4 py-8 bg-gradient-to-b from-purple-50/35 to-white dark:from-gray-800/50 dark:to-gray-800">
                       {lessons.length === 0 ? (
                         <p className="text-sm text-slate-400 dark:text-slate-500 font-semibold text-center py-4">
                           Chương này chưa có bài học.
                         </p>
                       ) : (
-                        lessons.map((lesson, lIdx) => {
-                          const completed = isLessonCompleted(lesson.id);
-                          const unlocked = isLessonUnlocked(lesson, lIdx, chUnlocked, lessons);
-                          const stars = getStars(lesson);
+                        <div className="flex flex-col items-center space-y-10 relative">
+                          {lessons.map((lesson, lIdx) => {
+                            const completed = isLessonCompleted(lesson.id);
+                            const unlocked = isLessonUnlocked(lesson, lIdx, chUnlocked, lessons);
+                            const stars = getStars(lesson);
 
-                          return (
-                            <button
-                              key={lesson.id}
-                              onClick={() => {
-                                if (!unlocked) return;
-                                const backTo = `/stories/${selectedStory.id}`;
-                                try {
-                                  sessionStorage.setItem('signory_last_learning_tab', backTo);
-                                } catch {}
-                                navigate(`/lesson/${lesson.id}?returnTo=${encodeURIComponent(backTo)}`);
-                              }}
-                              disabled={!unlocked}
-                              className={`w-full flex items-center gap-4 p-4 rounded-2xl border-2 transition-all text-left ${
-                                !unlocked
-                                  ? 'border-slate-100 dark:border-gray-700 bg-slate-50 dark:bg-gray-750 opacity-60 cursor-not-allowed'
-                                  : completed
-                                  ? 'border-green-300 dark:border-green-800 bg-green-50/70 dark:bg-green-900/20 hover:border-green-400'
-                                  : 'border-purple-200 dark:border-purple-800 bg-purple-50/70 dark:bg-purple-900/20 hover:border-purple-400 hover:shadow-md'
-                              }`}
-                            >
-                              {/* Lesson number / status icon */}
-                              <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-sm shrink-0 ${
-                                !unlocked
-                                  ? 'bg-slate-200 dark:bg-gray-600 text-slate-400 dark:text-slate-500'
-                                  : completed
-                                  ? 'bg-green-500 text-white shadow-sm'
-                                  : 'bg-purple-600 text-white shadow-sm'
-                              }`}>
-                                {!unlocked ? <Lock className="w-4 h-4" /> : (completed ? '✓' : lIdx + 1)}
-                              </div>
+                            const offsets = [
+                              'translate-x-0',
+                              '-translate-x-10 sm:-translate-x-20',
+                              'translate-x-10 sm:translate-x-20',
+                            ];
+                            const currentOffset = offsets[lIdx % offsets.length];
 
-                              {/* Lesson info */}
-                              <div className="flex-1 min-w-0">
-                                <h3 className={`font-black text-sm ${!unlocked ? 'text-slate-400 dark:text-slate-500' : 'text-slate-800 dark:text-white'}`}>
-                                  {lesson.title}
-                                </h3>
-                                <p className="text-xs font-semibold text-slate-400 dark:text-slate-500 truncate">{lesson.description}</p>
-                                <div className="flex items-center gap-2 mt-1">
-                                  <span className="text-xs font-bold text-slate-400 dark:text-slate-500">{lesson.estimatedMinutes || 3} phút</span>
-                                  <span className="text-xs font-bold text-yellow-500">+{lesson.rewardPoints || 50} XP</span>
+                            return (
+                              <div
+                                key={lesson.id}
+                                className={`flex flex-col items-center relative ${currentOffset} transition-all duration-300`}
+                              >
+                                {/* Circular Node */}
+                                <motion.button
+                                  whileHover={{ scale: unlocked ? 1.08 : 1 }}
+                                  whileTap={{ scale: unlocked ? 0.95 : 1 }}
+                                  onClick={() => {
+                                    playClick();
+                                    if (!unlocked) return;
+                                    setSelectedLesson(lesson);
+                                  }}
+                                  disabled={!unlocked}
+                                  className={`w-24 h-24 sm:w-28 sm:h-28 rounded-full flex flex-col items-center justify-center relative transition-all shadow-duo-lg border-4 ${
+                                    completed
+                                      ? 'bg-gradient-to-b from-yellow-400 to-amber-500 border-yellow-300 text-white'
+                                      : unlocked
+                                      ? 'bg-gradient-to-b from-purple-500 to-pink-500 border-purple-300 dark:border-purple-600 text-white animate-pulse'
+                                      : 'bg-slate-200 dark:bg-gray-700 border-slate-300 dark:border-gray-600 text-slate-400 dark:text-slate-500 cursor-not-allowed'
+                                  }`}
+                                >
+                                  {completed ? (
+                                    <Check className="w-12 h-12 stroke-[3]" />
+                                  ) : unlocked ? (
+                                    <Play className="w-10 h-10 fill-current ml-1" />
+                                  ) : (
+                                    <Lock className="w-8 h-8" />
+                                  )}
+
+                                  {/* Stars Badge */}
+                                  {completed && (
+                                    <div className="absolute -bottom-3 flex items-center justify-center gap-0.5 bg-white dark:bg-slate-800 px-2 py-0.5 rounded-full border border-yellow-300 shadow-sm">
+                                      {[1, 2, 3].map((s) => (
+                                        <Star
+                                          key={s}
+                                          className={`w-3.5 h-3.5 ${
+                                            s <= stars
+                                              ? 'fill-yellow-400 text-yellow-500'
+                                              : 'text-slate-300 dark:text-slate-600'
+                                          }`}
+                                        />
+                                      ))}
+                                    </div>
+                                  )}
+                                </motion.button>
+
+                                {/* Node Label & Meta */}
+                                <div className="mt-4 text-center max-w-[220px] space-y-0.5">
+                                  <span className="inline-block text-[11px] font-black uppercase text-purple-700 dark:text-purple-200 bg-purple-100 dark:bg-purple-900/60 px-2.5 py-0.5 rounded-md">
+                                    {lesson.topic || `Bài ${lIdx + 1}`}
+                                  </span>
+                                  <h3
+                                    className={`font-black text-sm md:text-base leading-snug ${
+                                      !unlocked
+                                        ? 'text-slate-400 dark:text-slate-500'
+                                        : 'text-slate-800 dark:text-white'
+                                    }`}
+                                  >
+                                    {lesson.title}
+                                  </h3>
+                                  <div className="flex items-center justify-center gap-2 text-[11px] font-bold text-slate-400 dark:text-slate-500">
+                                    <span>{lesson.estimatedMinutes || 3} phút</span>
+                                    <span>·</span>
+                                    <span className="text-amber-500 font-black">
+                                      +{lesson.rewardPoints || 50} XP
+                                    </span>
+                                  </div>
                                 </div>
                               </div>
-
-                              {/* Stars */}
-                              {completed && (
-                                <div className="flex gap-0.5 shrink-0">
-                                  {[1, 2, 3].map(s => (
-                                    <Star key={s} className={`w-4 h-4 ${s <= stars ? 'text-yellow-400 fill-yellow-400' : 'text-slate-300 dark:text-slate-600'}`} />
-                                  ))}
-                                </div>
-                              )}
-                            </button>
-                          );
-                        })
+                            );
+                          })}
+                        </div>
                       )}
                     </div>
                   )}
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {/* Selected Lesson Detail Modal */}
+        {selectedLesson && (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0, y: 20 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              className="bg-white dark:bg-gray-800 rounded-[32px] p-6 md:p-8 max-w-md w-full shadow-2xl border-2 border-purple-100 dark:border-gray-700 space-y-5"
+            >
+              {selectedLesson.thumbnail && (
+                <div className="w-full h-44 rounded-2xl overflow-hidden border border-slate-200 dark:border-gray-700 relative">
+                  <img
+                    src={selectedLesson.thumbnail}
+                    alt={selectedLesson.title}
+                    className="w-full h-full object-cover"
+                  />
+                  {selectedLesson.topic && (
+                    <div className="absolute top-3 left-3 bg-purple-600 text-white font-black text-xs px-2.5 py-1 rounded-xl shadow-sm">
+                      {selectedLesson.topic}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <h3 className="text-2xl font-black text-slate-800 dark:text-white">
+                  {selectedLesson.title}
+                </h3>
+                <p className="text-slate-600 dark:text-slate-300 text-sm font-semibold leading-relaxed">
+                  {selectedLesson.description}
+                </p>
+              </div>
+
+              {selectedLesson.signsList?.length > 0 && (
+                <div className="bg-purple-50/70 dark:bg-purple-950/30 p-3.5 rounded-2xl border border-purple-100 dark:border-purple-800/50 space-y-2">
+                  <span className="text-xs font-black uppercase text-purple-600 dark:text-purple-300">
+                    Ký hiệu trong bài học:
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {selectedLesson.signsList.map((sign, idx) => (
+                      <span
+                        key={idx}
+                        className="px-3 py-1 bg-white dark:bg-gray-700 border border-purple-200 dark:border-purple-700 text-purple-800 dark:text-purple-200 font-bold text-sm rounded-xl shadow-sm"
+                      >
+                        ✨ {sign}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between text-xs font-bold text-slate-500 dark:text-slate-400 pt-1">
+                <span className="flex items-center gap-1">
+                  <Clock className="w-4 h-4 text-slate-400" />
+                  Khoảng {selectedLesson.estimatedMinutes || 3} phút
+                </span>
+                <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-extrabold">
+                  <Sparkles className="w-4 h-4" />
+                  +{selectedLesson.rewardPoints || 50} EXP
+                </span>
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  onClick={() => setSelectedLesson(null)}
+                  className="flex-1 py-3.5 rounded-2xl border-2 border-slate-200 dark:border-gray-600 text-slate-600 dark:text-slate-300 font-bold hover:bg-slate-50 dark:hover:bg-gray-700 transition-all text-sm"
+                >
+                  Đóng
+                </button>
+                <button
+                  onClick={() => {
+                    playClick();
+                    const backTo = `/stories/${selectedStory.id}`;
+                    try {
+                      sessionStorage.setItem('signory_last_learning_tab', backTo);
+                    } catch {}
+                    const lid = selectedLesson.id;
+                    setSelectedLesson(null);
+                    navigate(`/lesson/${lid}?returnTo=${encodeURIComponent(backTo)}`);
+                  }}
+                  className="flex-1 py-3.5 rounded-2xl font-black text-white bg-gradient-to-r from-purple-600 to-pink-600 hover:opacity-95 shadow-md transition-all flex items-center justify-center gap-2 text-sm"
+                >
+                  <span>Bắt Đầu Học</span>
+                  <ChevronRight className="w-4 h-4 stroke-[3]" />
+                </button>
+              </div>
+            </motion.div>
           </div>
         )}
           </>

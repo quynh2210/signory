@@ -68,11 +68,14 @@ export const MatchingQuestion = ({ question, onAnswer, disabled }) => {
     }
   };
 
+  const hasAnyImages =
+    leftItems.some((item) => Boolean(item.imageUrl)) ||
+    rightItems.some((item) => Boolean(item.imageUrl));
+
   /**
-   * Render a single matching card:
-   *  - Image only → big image, no caption
-   *  - Image + Text → big image, text as caption below
-   *  - Text only → centred bold text
+   * Render a single matching card with balanced uniform height across Left & Right columns:
+   *  - Image + Text → compact clean image on top + crisp caption below
+   *  - Text only → tall centered card matching the height of image cards
    */
   const MatchCard = ({ item, isLeft }) => {
     const isMatched   = matchedPairs.has(item.originalId);
@@ -100,37 +103,42 @@ export const MatchingQuestion = ({ question, onAnswer, disabled }) => {
 
     const hasImage = !!item.imageUrl;
     const hasText  = !!item.text;
+    const uniformHeightClass = hasAnyImages ? 'h-36 sm:h-40' : 'min-h-[84px]';
 
     return (
       <motion.button
         whileTap={{ scale: isClickable ? 0.97 : 1 }}
         onClick={handleClick}
         disabled={!isClickable}
-        className={`w-full rounded-2xl border-2 font-bold transition-all overflow-hidden relative ${stateClass}`}
+        className={`w-full ${uniformHeightClass} flex flex-col justify-center rounded-2xl border-2 font-bold transition-all overflow-hidden relative ${stateClass}`}
       >
-        {/* Image block – full width, tall */}
+        {/* Compact Image block so right/left cards stay proportional */}
         {hasImage && (
-          <div className="w-full aspect-[4/3] bg-slate-100 overflow-hidden">
+          <div className="w-full flex-1 min-h-0 bg-slate-50/70 p-1.5 flex items-center justify-center overflow-hidden">
             <img
               src={item.imageUrl}
               alt={item.text || 'Hình ảnh'}
-              className="w-full h-full object-cover"
+              className="max-h-full max-w-full object-contain rounded-lg"
             />
           </div>
         )}
 
-        {/* Text – caption below image, or centred if no image */}
+        {/* Text – compact caption under image, or spacious centered text when text-only */}
         {hasText && (
-          <div className={`px-3 py-2 text-center text-sm md:text-base leading-tight ${
-            hasImage ? 'border-t border-current/10 bg-white/80' : 'py-4 px-4'
-          }`}>
+          <div
+            className={
+              hasImage
+                ? 'w-full px-2.5 py-1.5 text-center text-xs sm:text-sm font-extrabold leading-tight border-t border-current/10 bg-white/85 shrink-0 truncate'
+                : 'w-full flex-1 flex items-center justify-center px-3 sm:px-5 py-3 text-center text-sm sm:text-base md:text-lg font-extrabold leading-snug'
+            }
+          >
             {item.text}
           </div>
         )}
 
-        {/* Text-only fallback icon if neither */}
+        {/* Fallback icon if neither */}
         {!hasImage && !hasText && (
-          <div className="py-6 flex items-center justify-center">
+          <div className="flex-1 flex items-center justify-center">
             <ImageIcon className="w-8 h-8 text-slate-300" />
           </div>
         )}
